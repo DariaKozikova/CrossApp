@@ -440,3 +440,91 @@ dotnet run --project src/Cli -- data/sample_invalid.json
      ```
    - **Фактичне покриття Core у Release:** 30,19% рядків (199 із 659) і 26,45% гілок (59 із 223).
    - Тести охоплюють сценарії замовлень, події, LINQ-звіти й асинхронний імпорт. Допоміжні компоненти попередніх робіт, зокрема синхронні імпортери, файлове сховище та інформація про середовище, залишаються поза перевірками цієї лабораторної. Методичка не встановлює мінімального відсотка покриття.
+
+
+## Лабораторна 9: Шляхи, JSON, конфігурація, Secrets
+
+### 1. Нові компоненти та кросплатформна конфігурація
+- **`AppOptions` (`src/Core/Configuration/AppOptions.cs`):** класи конфігурації `AppOptions`, `StorageOptions`, `OrdersOptions` та `LoggingOptions`.
+  - Метод `StorageOptions.ResolveFullPath(string baseDir)` кросплатформно обчислює абсолютний шлях до файлу даних через `Path.Combine` та `Path.GetFullPath`, автоматично створюючи каталог сховища.
+- **`FileOrderStore` (`src/Core/Storage/FileOrderStore.cs`):** 
+  - Реалізовано атомарний запис через тимчасовий файл (`.tmp`) і `File.Move(tmp, path, overwrite: true)`.
+  - Застосовано `JsonSerializerOptions` із `WriteIndented = true`, `PropertyNamingPolicy = JsonNamingPolicy.CamelCase`, `PropertyNameCaseInsensitive = true` та `Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping`, завдяки чому кирилиця зберігається безпосередньо у читабельному вигляді (без кодування `\u04XX`).
+- **Стек конфігурації (`src/Cli/Program.cs`):**
+  - `ConfigurationBuilder` послідовно підключає: `appsettings.json` $\rightarrow$ `appsettings.{Environment}.json` $\rightarrow$ `user-secrets` $\rightarrow$ змінні середовища `CROSSAPP_` $\rightarrow$ аргументи командного рядка `CommandLine`.
+  - Підтримано пряме перевизначення змінною `CROSSAPP_DATA_PATH`.
+  - Безпечне читання секретів: `Integration:ApiKey` завантажується з User Secrets або змінних середовища; у консоль виводиться лише факт наявності та довжина ключа.
+
+### 2. Таблиця ключів конфігурації
+
+| Ключ конфігурації | Змінна середовища (префікс `CROSSAPP_`) | Значення за замовчуванням | Призначення |
+| :--- | :--- | :--- | :--- |
+| `EnvironmentName` | `CROSSAPP_EnvironmentName` | `Development` | Назва середовища застосунку |
+| `Storage:DataPath` | `CROSSAPP_Storage__DataPath` або `CROSSAPP_DATA_PATH` | `data` | Відносний або абсолютний каталог даних |
+| `Storage:FileName` | `CROSSAPP_Storage__FileName` | `orders.json` | Ім'я файлу JSON сховища |
+| `Orders:Currency` | `CROSSAPP_Orders__Currency` | `UAH` | Валюта замовлень (доменний параметр) |
+| `Logging:MinimumLevel` | `CROSSAPP_Logging__MinimumLevel` | `Information` (`Debug` у Dev) | Мінімальний рівень логування |
+| `Integration:ApiKey` | `CROSSAPP_Integration__ApiKey` | *порожньо* (у Secrets) | Секретний ключ інтеграції |
+
+### 3. Профілі середовища
+- **Development (`appsettings.Development.json`):** `Logging:MinimumLevel` встановлено в `Debug`.
+- **Production (`appsettings.json`):** базові налаштування з `Logging:MinimumLevel = Information`.
+Перемикання профілю:
+- PowerShell: `$env:CROSSAPP_ENVIRONMENT = "Production"`
+- Bash: `export CROSSAPP_ENVIRONMENT=Production`
+
+### 4. Приклади перевизначення конфігурації
+
+#### PowerShell (Windows):
+```powershell
+# Перевизначення каталогу даних через скорочену змінну:
+$env:CROSSAPP_DATA_PATH = "C:\temp\custom_orders"
+dotnet run --project src/Cli -- export
+
+# Перевизначення вкладеного ключа з префіксом:
+$env:CROSSAPP_Storage__DataPath = "my_data"
+$env:CROSSAPP_Orders__Currency = "EUR"
+$env:CROSSAPP_Integration__ApiKey = "prod-secret-key-12345"
+dotnet run --project src/Cli -- export
+```
+
+#### Bash (Linux / macOS):
+```bash
+# Перевизначення перед командою:
+CROSSAPP_DATA_PATH=/tmp/orders_data dotnet run --project src/Cli -- export
+
+# Перевизначення секрету через env:
+CROSSAPP_Integration__ApiKey=ci-token-xyz dotnet run --project src/Cli -- export
+```
+
+### 5. Робота з User Secrets
+Секрети зберігаються поза Git-репозиторієм у профілі користувача ОС:
+- Windows: `%APPDATA%\Microsoft\UserSecrets\<UserSecretsId>\secrets.json`
+- Linux / macOS: `~/.microsoft/usersecrets/<UserSecretsId>/secrets.json`
+
+Команди для перевірки:
+```bash
+# Перегляд збережених секретів:
+dotnet user-secrets list --project src/Cli
+
+# Встановлення ключа:
+dotnet user-secrets set "Integration:ApiKey" "local-dev-key" --project src/Cli
+```
+
+### 6. Команди демонстрації Лабораторної 9
+
+```bash
+# 1. Експорт колекції в JSON (атомарний запис + читабельна кирилиця):
+dotnet run --project src/Cli -- export
+
+# 2. Імпорт колекції з JSON:
+dotnet run --project src/Cli -- import
+
+# 3. Перевірка переносимості (запуск з кореня або з папки Cli дає однаковий шлях):
+cd src/Cli
+dotnet run -- export
+cd ../..
+
+# 4. Запуск усіх модульних тестів (включно з тестами конфігурації):
+dotnet test tests/Core.Tests/Core.Tests.csproj
+```

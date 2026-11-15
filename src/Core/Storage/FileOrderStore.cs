@@ -1,5 +1,6 @@
 namespace Core.Storage;
 
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Core.Abstractions;
 using Core.Domain;
@@ -7,7 +8,14 @@ using Core.Dto;
 
 public sealed class FileOrderStore(string path) : IOrderStore
 {
-    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
     private readonly Dictionary<string, Order> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _path = Path.GetFullPath(path);
     private bool _loaded;
@@ -15,38 +23,25 @@ public sealed class FileOrderStore(string path) : IOrderStore
     private void EnsureLoaded()
     {
         if (_loaded) return;
-        if (File.Exists(_path))
+        if (!File.Exists(_path)) { _loaded = true; return; }
+        var dtos = JsonSerializer.Deserialize<List<OrderDto>>(
+            File.ReadAllText(_path), Options) ?? [];
+        _cache.Clear();
+        foreach (var dto in dtos)
         {
-            var json = File.ReadAllText(_path);
-            var dtos = JsonSerializer.Deserialize<List<OrderDto>>(json) ?? [];
-            foreach (var dto in dtos)
-            {
-                var order = Order.FromDto(dto);
-                _cache[order.Id] = order;
-            }
+            var order = Order.FromDto(dto);
+            _cache[order.Id] = order;
         }
         _loaded = true;
     }
 
     private void Flush()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var dtos = _cache.Values.Select(p => p.ToDto()).ToList();
-        var json = JsonSerializer.Serialize(dtos, Options);
-        File.WriteAllText(_path, json);
-
-        try
-        {
-            var projectDataDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "data"));
-            if (Directory.Exists(projectDataDir))
-            {
-                File.WriteAllText(Path.Combine(projectDataDir, "orders.json"), json);
-            }
-        }
-        catch
-        {
- 
-        }
+        var tmp = _path + ".tmp";
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        File.WriteAllText(tmp, JsonSerializer.Serialize(dtos, Options));
+        File.Move(tmp, _path, overwrite: true);
     }
 
     public IReadOnlyList<Order> List()

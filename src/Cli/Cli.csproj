@@ -5,6 +5,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <UserSecretsId>559d1fa9-001a-4832-ae48-3520ef420f9f</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,6 +16,23 @@
   <None Include="..\..\data\sample.csv" Link="data\sample.csv" CopyToOutputDirectory="PreserveNewest" />
   <None Include="..\..\data\sample.json" Link="data\sample.json" CopyToOutputDirectory="PreserveNewest" />
   <None Include="..\..\data\sample_mixed.csv" Link="data\sample_mixed.csv" CopyToOutputDirectory="PreserveNewest" />
+  <None Update="appsettings.json">
+    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+  </None>
+  <None Update="appsettings.Development.json">
+    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+  </None>
+</ItemGroup>
+
+<ItemGroup>
+  <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.*" />
+  <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.*" />
+  <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.*" />
+  <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.*" />
+  <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.*" />
+  <PackageReference Include="Microsoft.Extensions.Configuration.CommandLine" Version="10.*" />
 </ItemGroup>
 
 </Project>

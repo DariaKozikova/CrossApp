@@ -482,3 +482,7 @@ $RECYCLE.BIN/
 *.swp
 
 /LAB07_COMMANDS.md
+
+# Secrets & Local configurations
+secrets.json
+secrets.*.json

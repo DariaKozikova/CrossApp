@@ -1,7 +1,19 @@
 [
   {
-    "Id": "",
+    "Id": "ORD-01",
     "CustomerId": "CUST-01",
+    "Lines": [],
+    "Status": "Draft"
+  },
+  {
+    "Id": "ORD-02",
+    "CustomerId": "CUST-01",
+    "Lines": [],
+    "Status": "Draft"
+  },
+  {
+    "Id": "ORD-03",
+    "CustomerId": "",
     "Lines": [],
     "Status": "Draft"
   }

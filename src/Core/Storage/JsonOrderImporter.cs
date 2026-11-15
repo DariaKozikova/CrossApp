@@ -8,6 +8,11 @@ using Core.Dto;
 
 public sealed class JsonOrderImporter : IOrderImporter
 {
+    private static readonly JsonSerializerOptions SerializerOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
     public async Task<IReadOnlyList<Order>> LoadAsync(string path, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -17,7 +22,7 @@ public sealed class JsonOrderImporter : IOrderImporter
             FileShare.Read, 4096, useAsync: true);
 
         var dtos = await JsonSerializer.DeserializeAsync<List<OrderDto>>(
-            stream, cancellationToken: ct)
+            stream, SerializerOptions, cancellationToken: ct)
             ?? throw new DomainException($"Файл {Path.GetFileName(path)} не містить списку.");
 
         var result = new List<Order>(dtos.Count);
@@ -41,7 +46,7 @@ public sealed class JsonOrderImporter : IOrderImporter
             FileShare.Read, 4096, useAsync: true);
 
         var dtos = JsonSerializer.DeserializeAsyncEnumerable<OrderDto>(
-            stream, cancellationToken: ct);
+            stream, SerializerOptions, cancellationToken: ct);
 
         var index = 0;
         await foreach (var dto in dtos.WithCancellation(ct))
