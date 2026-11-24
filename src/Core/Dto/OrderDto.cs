@@ -4,4 +4,5 @@ public record OrderDto(
     string Id,
     string CustomerId,
     IReadOnlyList<OrderLineDto> Lines,
-    string Status);
+    string Status,
+    DateTime? CreatedAt = null);

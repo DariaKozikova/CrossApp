@@ -1,0 +1,103 @@
+@baseUrl = http://localhost:5080
+
+### 1. Health check
+GET {{baseUrl}}/health
+Accept: application/json
+
+### 2. OpenAPI JSON специфікація (v1)
+GET {{baseUrl}}/openapi/v1.json
+Accept: application/json
+
+### 3. Отримати список усіх замовлень (без пагінації)
+GET {{baseUrl}}/api/orders
+Accept: application/json
+
+### 4. Пагінація та пошук (Додаткове завдання 1)
+GET {{baseUrl}}/api/orders?page=1&pageSize=3&search=ASUS
+Accept: application/json
+
+### 5. Пагінація по клієнту CUST-01
+GET {{baseUrl}}/api/orders?page=1&pageSize=2&search=CUST-01
+Accept: application/json
+
+### 6. Отримати замовлення за ID
+GET {{baseUrl}}/api/orders/ORD-001
+Accept: application/json
+
+### 7. Отримати суму замовлення
+GET {{baseUrl}}/api/orders/ORD-001/total
+Accept: application/json
+
+### 8. Створити нове замовлення (FluentValidation фільтр -> 201 Created + Location)
+POST {{baseUrl}}/api/orders
+Content-Type: application/json
+Accept: application/json
+
+{
+  "customerId": "CUST-100",
+  "status": "Draft",
+  "lines": [
+    {
+      "productId": "P-101",
+      "name": "Кабель UTP cat6",
+      "price": 25.50,
+      "quantity": 10
+    },
+    {
+      "productId": "P-102",
+      "name": "Конектор RJ-45",
+      "price": 5.00,
+      "quantity": 20
+    }
+  ]
+}
+
+### 9. Створити некоректне замовлення (FluentValidation фільтр -> 400 Bad Request + ProblemDetails)
+POST {{baseUrl}}/api/orders
+Content-Type: application/json
+Accept: application/json
+
+{
+  "customerId": "",
+  "lines": [
+    {
+      "productId": "",
+      "name": "",
+      "price": -10,
+      "quantity": 0
+    }
+  ]
+}
+
+### 10. Оновити замовлення (успіх -> 200 OK)
+PUT {{baseUrl}}/api/orders/ORD-001
+Content-Type: application/json
+Accept: application/json
+
+{
+  "customerId": "CUST-01",
+  "status": "Confirmed",
+  "lines": [
+    {
+      "productId": "P-01",
+      "name": "Ноутбук ASUS ROG (Оновлено)",
+      "price": 46000.00,
+      "quantity": 1
+    }
+  ]
+}
+
+### 11. Підтвердити чернетку (успіх -> 200 OK)
+POST {{baseUrl}}/api/orders/ORD-003/confirm
+Accept: application/json
+
+### 12. Повторне підтвердження (DomainException -> DomainExceptionHandler -> 409 Conflict)
+POST {{baseUrl}}/api/orders/ORD-003/confirm
+Accept: application/json
+
+### 13. Видалити замовлення (успіх -> 204 No Content)
+DELETE {{baseUrl}}/api/orders/ORD-001
+
+### 14. Отримати видалене замовлення (перевірка видалення -> 404 Not Found)
+GET {{baseUrl}}/api/orders/ORD-001
+Accept: application/json

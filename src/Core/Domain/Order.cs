@@ -8,19 +8,21 @@ public sealed class Order
 
     public string Id { get; }
     public string CustomerId { get; }
+    public DateTime CreatedAt { get; }
     public IReadOnlyList<OrderLine> Lines => _lines.AsReadOnly();
     public OrderStatus Status { get; private set; }
 
     public decimal Total => _lines.Sum(l => l.Price * l.Quantity);
 
-    private Order(string id, string customerId)
+    private Order(string id, string customerId, DateTime createdAt)
     {
         Id = id;
         CustomerId = customerId;
+        CreatedAt = createdAt;
         Status = OrderStatus.Draft;
     }
 
-    public static Order Create(string id, string customerId)
+    public static Order Create(string id, string customerId, DateTime? createdAt = null)
     {
         if (string.IsNullOrWhiteSpace(id))
             throw new ArgumentException("Ідентифікатор замовлення обов'язковий", nameof(id));
@@ -28,7 +30,7 @@ public sealed class Order
         if (string.IsNullOrWhiteSpace(customerId))
             throw new ArgumentException("Ідентифікатор клієнта обов'язковий", nameof(customerId));
 
-        return new Order(id.Trim(), customerId.Trim());
+        return new Order(id.Trim(), customerId.Trim(), createdAt ?? DateTime.UtcNow);
     }
 
     public void AddLine(string productId, string name, decimal price, int quantity)
@@ -71,7 +73,7 @@ public sealed class Order
     }
 
     public OrderDto ToDto() =>
-        new(Id, CustomerId, _lines.Select(l => l.ToDto()).ToList(), Status.ToString());
+        new(Id, CustomerId, _lines.Select(l => l.ToDto()).ToList(), Status.ToString(), CreatedAt);
 
     public static Order FromDto(OrderDto dto)
     {
@@ -82,7 +84,7 @@ public sealed class Order
             throw new ArgumentException(
                 $"Невідомий статус замовлення '{dto.Status}' у {dto.Id}", nameof(dto));
 
-        var order = Create(dto.Id, dto.CustomerId);
+        var order = Create(dto.Id, dto.CustomerId, dto.CreatedAt ?? DateTime.UnixEpoch);
 
         foreach (var lineDto in dto.Lines ?? [])
         {

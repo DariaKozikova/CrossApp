@@ -79,6 +79,7 @@ public sealed class ConfigurationTests
             var loaded = readStore.GetById("ORD-CYR-1");
             Assert.NotNull(loaded);
             Assert.Equal("Кабель та конектор", loaded.Lines[0].Name);
+            Assert.Equal(order.CreatedAt, loaded.CreatedAt);
         }
         finally
         {
