@@ -486,3 +486,8 @@ $RECYCLE.BIN/
 # Secrets & Local configurations
 secrets.json
 secrets.*.json
+
+# SQLite database files
+*.db
+*.db-shm
+*.db-wal

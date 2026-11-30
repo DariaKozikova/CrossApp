@@ -117,6 +117,107 @@ dotnet run --project src/Api --urls http://localhost:5080
 | DELETE | `/api/orders/{id}` | Видалення замовлення |
 | POST | `/api/orders/{id}/confirm` | Підтвердження замовлення |
 
-Список підтримує `page`, `pageSize` (1–100) і `search`. Без параметрів пагінації повертається повний список. API використовує сховище в пам’яті, початково заповнене тестовими даними.
+Список підтримує `page`, `pageSize` (1–100) і `search`. Без параметрів пагінації повертається повний список. API використовує SQLite через EfOrderStore. Тестові замовлення додаються під час запуску, якщо таблиця порожня. CLI окремо підтримує сховища в пам’яті та JSON.
 
 Некоректні запити повертають 400, відсутні замовлення — 404, порушення доменних правил — 409. Валідація реалізована через FluentValidation, помилки повертаються у форматі ProblemDetails.
+
+
+## База даних SQLite та Entity Framework Core (Лабораторна робота 11)
+
+Проєкт переведено на постійне сховище на базі **SQLite** та **Entity Framework Core**.
+- `src/Infrastructure` — окремий проєкт для роботи з базою даних (`AppDbContext`, persistence-моделі `OrderRow` та `OrderLineRow`, реалізація `EfOrderStore`, файли міграцій).
+- `Core` не містить жодної залежності від EF Core.
+- Зв'язок 1:N між `OrderRow` та `OrderLineRow` налаштовано з каскадним видаленням (`DeleteBehavior.Cascade`).
+
+### Конфігурація підключення
+Рядок підключення налаштовано в `src/Api/appsettings.json` у секції `ConnectionStrings`:
+```json
+{
+  "ConnectionStrings": {
+    "AppDb": "Data Source=data/app.db"
+  }
+}
+```
+Відносний шлях автоматично перетворюється в абсолютний відносно `ContentRootPath` застосунку.
+
+### Команди міграцій
+
+Усі команди виконуються за допомогою локального інструменту `dotnet ef`:
+
+Після клонування спочатку відновіть інструмент:
+```bash
+dotnet tool restore
+```
+`InitialCreate` вже є у проєкті. Для готового проєкту виконуйте `database update`; команду `migrations add` використовуйте лише для створення нової міграції після зміни моделі.
+
+1. **Створення нової міграції:**
+```bash
+dotnet ef migrations add DescribeYourChange --project src/Infrastructure --startup-project src/Api
+```
+
+2. **Застосування міграцій до бази даних:**
+```bash
+dotnet ef database update --project src/Infrastructure --startup-project src/Api
+```
+
+3. **Перегляд списку міграцій:**
+```bash
+dotnet ef migrations list --project src/Infrastructure --startup-project src/Api
+```
+
+4. **Генерація SQL-скрипта міграцій:**
+```bash
+dotnet ef migrations script --project src/Infrastructure --startup-project src/Api
+```
+
+### Як скинути базу даних
+
+Для повного скидання бази даних:
+1. Зупиніть застосунок API (якщо він працює).
+2. Видаліть файл бази даних `app.db` (а також супутні `app.db-shm`, `app.db-wal`):
+```powershell
+Remove-Item -Path "src/Api/data/app.db*" -Force -ErrorAction SilentlyContinue
+```
+3. Застосуйте міграції для повторного створення структури:
+```bash
+dotnet ef database update --project src/Infrastructure --startup-project src/Api
+```
+*(У режимі `Development` міграції також автоматично застосовуються під час старту застосунку через `Database.Migrate()`)*.
+У Production застосовуйте міграції командою до запуску API. Якщо міграції не застосовано, API зупиниться з поясненням і командою, замість помилки `no such table`. Команди міграцій та API повинні використовувати однакове значення `ConnectionStrings:AppDb`. Стандартний файл — `src/Api/data/app.db` при запуску з кореня репозиторію.
+
+### Перевірка збереження після перезапуску
+
+1. Запустіть API: `dotnet run --project src/Api --launch-profile http`.
+2. У Scalar (`http://localhost:5080/scalar/v1`) виконайте POST `/api/orders` із тілом:
+
+```json
+{
+  "customerId": "CUST-PERSIST",
+  "status": "Draft",
+  "lines": [
+    { "productId": "P-TEST", "name": "Клавіатура", "price": 500, "quantity": 2 }
+  ]
+}
+```
+
+3. Збережіть `id` із відповіді 201 Created.
+4. Зупиніть API через Ctrl+C та запустіть тією самою командою. Не видаляйте файл БД і не змінюйте рядок підключення.
+5. Виконайте GET `/api/orders/{id}` зі збереженим Id: очікуються 200 OK, той самий Id і дата створення, сума 1000 грн та одна товарна позиція.
+
+Автоматична перевірка запускає два окремі вебхости з одним тимчасовим файлом SQLite, перевіряє збереження та каскадне видалення:
+
+```bash
+dotnet test tests/Api.Tests/Api.Tests.csproj --filter FullyQualifiedName~SqlitePersistenceTests
+```
+
+Інтеграційні тести використовують окремі тимчасові SQLite-файли та не змінюють робочу базу API.
+
+### Схема і міграції
+
+`Orders`: Id (TEXT, первинний ключ), CustomerId (TEXT), Status (TEXT), CreatedAt (TEXT).
+`OrderLines`: Id (INTEGER, первинний ключ), OrderId (TEXT, зовнішній ключ на Orders.Id), ProductId (TEXT), Name (TEXT), Price (TEXT для decimal), Quantity (INTEGER).
+Одне замовлення має багато позицій; видалення замовлення каскадно видаляє його позиції. Сума обчислюється з ціни та кількості, окремо не зберігається.
+
+Міграції містять версії схеми та методи Up/Down, а __EFMigrationsHistory фіксує застосовані версії. Це дозволяє відтворювати й послідовно змінювати структуру. EnsureCreated не веде історію міграцій, тому тут не використовується. Файли Migrations зберігаються в Git, а *.db, *.db-shm і *.db-wal ігноруються.
+
+Перед здачею додайте нові файли Infrastructure, локальний маніфест .config/dotnet-tools.json і тести до Git та створіть коміт lab11.

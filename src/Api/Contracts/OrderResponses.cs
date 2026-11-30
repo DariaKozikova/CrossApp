@@ -1,6 +1,7 @@
 namespace Api.Contracts;
 
 using Core.Domain;
+using Core.Dto;
 
 public sealed record OrderLineResponse(
     string ProductId,
@@ -47,27 +48,8 @@ public static class OrderMappingExtensions
                 l.Price * l.Quantity)).ToList());
     }
 
-    public static Order ToDomain(this SaveOrderRequest request, string id, DateTime? createdAt = null)
-    {
-        var order = Order.Create(id, request.EffectiveCustomerId, createdAt);
-
-        if (request.Lines != null)
-        {
-            foreach (var line in request.Lines)
-            {
-                order.AddLine(line.ProductId, line.Name, line.Price, line.Quantity);
-            }
-        }
-
-        if (string.Equals(request.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
-        {
-            order.Confirm();
-        }
-        else if (string.Equals(request.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
-        {
-            order.Cancel();
-        }
-
-        return order;
-    }
+    public static Order ToDomain(this SaveOrderRequest request, string id, DateTime? createdAt = null) =>
+        Order.FromDto(new OrderDto(id, request.EffectiveCustomerId,
+            (request.Lines ?? []).Select(l => new OrderLineDto(l.ProductId, l.Name, l.Price, l.Quantity)).ToList(),
+            request.Status!, createdAt ?? DateTime.UtcNow));
 }

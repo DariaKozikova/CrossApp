@@ -7,18 +7,21 @@ using Api.Contracts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-public class OrdersApiIntegrationTests : IClassFixture<WebApplicationFactory<Program>>
+public class OrdersApiIntegrationTests : IClassFixture<OrdersApiFactory>
 {
     private readonly HttpClient _client;
+    private readonly WebApplicationFactory<Program> _factory;
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
 
-    public OrdersApiIntegrationTests(WebApplicationFactory<Program> factory)
+    public OrdersApiIntegrationTests(OrdersApiFactory factory)
     {
+        _factory = factory;
         _client = factory.CreateClient();
     }
 
@@ -319,5 +322,29 @@ public class OrdersApiIntegrationTests : IClassFixture<WebApplicationFactory<Pro
         Assert.DoesNotContain("Exception", responseText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("C:\\", responseText);
         Assert.DoesNotContain("/Users/", responseText);
+    }
+
+    [Fact]
+    public async Task Store_DuplicateId_IsRejected()
+    {
+        // Самоперевірка 5: Повторний POST або дублікат дає керовану помилку 409 Conflict, а не 500
+        var request = new SaveOrderRequest(
+            CustomerId: "CUST-UNIQUE",
+            Lines: new List<SaveOrderLineRequest> { new("P-1", "Товар", 100m, 1) }
+        );
+        var post1 = await _client.PostAsJsonAsync("/api/orders", request);
+        Assert.Equal(HttpStatusCode.Created, post1.StatusCode);
+        var created = await post1.Content.ReadFromJsonAsync<OrderResponse>(JsonOptions);
+        Assert.NotNull(created);
+
+        // Спроба повторно вставити той самий Id напряму в IOrderStore кидає виняток, який мапиться в 409
+        using var scope = _factory.Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<Core.Abstractions.IOrderStore>();
+        var duplicate = Core.Domain.Order.Create(created.Id, "CUST-OTHER");
+        duplicate.AddLine("P-2", "Інший товар", 200m, 1);
+
+        Action act = () => store.Add(duplicate);
+        var ex = Assert.Throws<InvalidOperationException>(act);
+        Assert.Contains("уже існує", ex.Message);
     }
 }
