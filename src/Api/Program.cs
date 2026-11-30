@@ -33,6 +33,7 @@ builder.Services.AddScoped<IAsyncOrderStore>(sp => sp.GetRequiredService<EfOrder
 builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.WriteIndented = true);
 
 var app = builder.Build();
+app.Logger.LogInformation("SQLite database: {DatabasePath}", csb.DataSource);
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
