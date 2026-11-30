@@ -1,0 +1,133 @@
+@page "/orders/new"
+@page "/orders/{Id}"
+@using System.ComponentModel.DataAnnotations
+@inject OrdersApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsNew ? "Нове замовлення" : "Редагування замовлення") · CrossApp</PageTitle>
+<a class="back-link" href="/orders">← Усі замовлення</a>
+<div class="page-heading"><div><p class="eyebrow">ЗАМОВЛЕННЯ</p><h1>@(IsNew ? "Нове замовлення" : "Редагування замовлення")</h1>
+    <p class="muted">@(IsNew ? "Вкажіть клієнта та додайте товари." : $"Номер: {Id}")</p></div></div>
+@if (loading)
+{
+    <p class="state" role="status">Завантаження замовлення…</p>
+}
+else if (!ready)
+{
+    <div class="message error" role="alert">@error</div>
+    <button class="button" @onclick="LoadAsync">Спробувати ще раз</button>
+}
+else
+{
+    <EditForm EditContext="context" OnSubmit="SaveAsync" FormName="order">
+        <DataAnnotationsValidator />
+        <fieldset disabled="@saving">
+            <section class="panel form-panel">
+                <h2>Дані замовлення</h2>
+                <div class="form-grid">
+                    <div><label for="customer">Ідентифікатор клієнта</label><InputText id="customer" @bind-Value="model.CustomerId" placeholder="Наприклад, CUST-01" /><ValidationMessage For="@(() => model.CustomerId)" /></div>
+                    <div><label for="status">Статус</label><InputSelect id="status" @bind-Value="model.Status"><option value="Draft">Чернетка</option><option value="Confirmed">Підтверджено</option><option value="Cancelled">Скасовано</option></InputSelect><ValidationMessage For="@(() => model.Status)" /></div>
+                </div>
+            </section>
+            <section class="panel form-panel">
+                <div class="panel-heading"><h2>Товари</h2><button class="button" type="button" @onclick="AddLine">+ Додати позицію</button></div>
+                <ValidationMessage For="@(() => model.Lines)" />
+                @for (var i = 0; i < model.Lines.Count; i++)
+                {
+                    var line = model.Lines[i];
+                    var index = i;
+                    <div class="line-card" @key="line">
+                        <div class="line-heading"><h3>Позиція @(index + 1)</h3><button type="button" class="text-button" @onclick="() => RemoveLine(line)">Прибрати</button></div>
+                        <div class="line-grid">
+                            <div><label for="@($"product-{index}")">Код товару</label><InputText id="@($"product-{index}")" @bind-Value="line.ProductId" /><ValidationMessage For="@(() => line.ProductId)" /></div>
+                            <div><label for="@($"name-{index}")">Назва товару</label><InputText id="@($"name-{index}")" @bind-Value="line.Name" /><ValidationMessage For="@(() => line.Name)" /></div>
+                            <div><label for="@($"price-{index}")">Ціна, грн</label><InputNumber id="@($"price-{index}")" @bind-Value="line.Price" step="0.01" /><ValidationMessage For="@(() => line.Price)" /></div>
+                            <div><label for="@($"quantity-{index}")">Кількість</label><InputNumber id="@($"quantity-{index}")" @bind-Value="line.Quantity" /><ValidationMessage For="@(() => line.Quantity)" /></div>
+                        </div>
+                    </div>
+                }
+                @if (!IsNew) { <p class="muted">Збережена сума: @model.Total.ToString("N2") грн. Нову суму розрахує сервер після збереження.</p> }
+            </section>
+            @if (error is not null) { <div class="message error" role="alert">@error</div> }
+            <ValidationSummary />
+            <div class="form-actions"><a class="button" href="/orders">Скасувати</a><button class="button primary" type="submit">@(saving ? "Збереження…" : "Зберегти замовлення")</button></div>
+        </fieldset>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    private bool IsNew => string.IsNullOrEmpty(Id);
+    private OrderModel model = new();
+    private EditContext context = default!;
+    private ValidationMessageStore messages = default!;
+    private bool loading = true, ready, saving;
+    private string? error;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        loading = true; ready = false; error = null;
+        if (IsNew) model = new() { Lines = [new()] };
+        else
+        {
+            var result = await Api.FindAsync(Id!);
+            if (!result.Ok) { error = result.Message; loading = false; return; }
+            model = result.Data!;
+        }
+        context = new EditContext(model);
+        messages = new ValidationMessageStore(context);
+        context.OnFieldChanged += (_, args) =>
+        {
+            messages.Clear(args.FieldIdentifier);
+            context.NotifyValidationStateChanged();
+        };
+        loading = false; ready = true;
+    }
+    private void AddLine() { model.Lines.Add(new()); messages.Clear(); context.NotifyValidationStateChanged(); }
+    private void RemoveLine(OrderLineModel line) { model.Lines.Remove(line); messages.Clear(); context.NotifyValidationStateChanged(); }
+
+    private async Task SaveAsync()
+    {
+        if (saving) return;
+        error = null;
+        messages.Clear();
+        var valid = context.Validate();
+        // Validate dynamic line objects as well as the root model.
+        foreach (var line in model.Lines)
+        {
+            var results = new List<ValidationResult>();
+            if (!Validator.TryValidateObject(line, new ValidationContext(line), results, true)) valid = false;
+            foreach (var result in results)
+                foreach (var field in result.MemberNames)
+                    messages.Add(new FieldIdentifier(line, field), result.ErrorMessage!);
+        }
+        context.NotifyValidationStateChanged();
+        if (!valid) return;
+        saving = true;
+        var saved = await Api.SaveAsync(model, IsNew);
+        saving = false;
+        if (saved.Ok) { Navigation.NavigateTo("/orders"); return; }
+        error = saved.Message;
+        if (saved.Errors is not null)
+            foreach (var pair in saved.Errors)
+                messages.Add(ServerField(pair.Key), pair.Value);
+        context.NotifyValidationStateChanged();
+    }
+
+    private FieldIdentifier ServerField(string name)
+    {
+        if (name.Equals("EffectiveCustomerId", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("CustomerId", StringComparison.OrdinalIgnoreCase))
+            return new(model, nameof(model.CustomerId));
+        if (name.Equals("Status", StringComparison.OrdinalIgnoreCase)) return new(model, nameof(model.Status));
+        if (name.Equals("Lines", StringComparison.OrdinalIgnoreCase)) return new(model, nameof(model.Lines));
+        var match = System.Text.RegularExpressions.Regex.Match(name, @"^Lines\[(\d+)\]\.(\w+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (match.Success && int.TryParse(match.Groups[1].Value, out var index) && index < model.Lines.Count)
+        {
+            var property = typeof(OrderLineModel).GetProperties().FirstOrDefault(p => p.Name.Equals(match.Groups[2].Value, StringComparison.OrdinalIgnoreCase));
+            if (property is not null) return new(model.Lines[index], property.Name);
+        }
+        return new(model, name);
+    }
+}

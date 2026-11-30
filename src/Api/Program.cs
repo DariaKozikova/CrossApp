@@ -12,6 +12,10 @@ using Scalar.AspNetCore;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
+var webOrigin = builder.Configuration["Cors:WebOrigin"]
+    ?? throw new InvalidOperationException("Не задано Cors:WebOrigin.");
+builder.Services.AddCors(options => options.AddPolicy("web", policy =>
+    policy.WithOrigins(webOrigin).AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddValidatorsFromAssemblyContaining<SaveOrderRequestValidator>();
@@ -37,6 +41,7 @@ app.Logger.LogInformation("SQLite database: {DatabasePath}", csb.DataSource);
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseCors("web");
 
 if (app.Environment.IsDevelopment())
 {
@@ -59,7 +64,7 @@ using (var scope = app.Services.CreateScope())
             $"Файл бази: {csb.DataSource}");
     }
 
-    if (!db.Orders.Any())
+    if (builder.Configuration.GetValue("SeedDemoData", true) && !db.Orders.Any())
     {
         var store = scope.ServiceProvider.GetRequiredService<EfOrderStore>();
         foreach (var sample in Core.SampleData.Orders())

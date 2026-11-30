@@ -1,0 +1,59 @@
+@page "/"
+@page "/orders"
+@inject OrdersApiClient Api
+
+<PageTitle>Замовлення · CrossApp</PageTitle>
+<div class="page-heading">
+    <div><p class="eyebrow">ОБЛІК ПРОДАЖІВ</p><h1>Замовлення</h1><p class="muted">Переглядайте замовлення, їхні суми та статуси.</p></div>
+    <a class="button primary" href="/orders/new">+ Нове замовлення</a>
+</div>
+<section class="panel" aria-busy="@loading">
+    <div class="panel-heading"><h2>Усі замовлення</h2><button class="button" disabled="@loading" @onclick="LoadAsync">Оновити</button></div>
+    @if (loading)
+    {
+        <p class="state" role="status">Завантаження замовлень…</p>
+    }
+    else if (error is not null)
+    {
+        <div class="message error" role="alert">@error</div>
+    }
+    else if (items.Count == 0)
+    {
+        <div class="state"><h3>Замовлень ще немає</h3><p>Створіть перше замовлення, додавши клієнта й товари.</p><a href="/orders/new">Створити замовлення →</a></div>
+    }
+    else
+    {
+        <div class="table-scroll"><table>
+            <thead><tr><th>Номер</th><th>Клієнт</th><th>Дата створення</th><th>Статус</th><th class="amount">Сума, грн</th><th><span class="visually-hidden">Дії</span></th></tr></thead>
+            <tbody>
+            @foreach (var order in items)
+            {
+                <tr><td class="order-id">@order.Id</td><td>@order.CustomerId</td><td>@order.CreatedAt.ToString("dd.MM.yyyy HH:mm")</td>
+                    <td><span class="status @order.Status.ToLowerInvariant()">@StatusLabel(order.Status)</span></td>
+                    <td class="amount">@order.Total.ToString("N2")</td><td><a href="@($"/orders/{Uri.EscapeDataString(order.Id)}")" aria-label="@($"Редагувати {order.Id}")">Редагувати →</a></td></tr>
+            }
+            </tbody>
+        </table></div>
+        <p class="table-note">Усього замовлень: @items.Count</p>
+    }
+</section>
+
+@code {
+    private bool loading = true;
+    private string? error;
+    private List<OrderModel> items = [];
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        loading = true;
+        error = null;
+        var result = await Api.ListAsync();
+        if (result.Ok) items = result.Data!;
+        else error = result.Message;
+        loading = false;
+    }
+    private static string StatusLabel(string status) => status switch
+    {
+        "Draft" => "Чернетка", "Confirmed" => "Підтверджено", "Cancelled" => "Скасовано", _ => status
+    };
+}

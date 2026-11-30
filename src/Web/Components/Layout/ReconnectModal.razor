@@ -1,0 +1,31 @@
+﻿<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
+
+<dialog id="components-reconnect-modal" data-nosnippet>
+    <div class="components-reconnect-container">
+        <div class="components-rejoining-animation" aria-hidden="true">
+            <div></div>
+            <div></div>
+        </div>
+        <p class="components-reconnect-first-attempt-visible">
+            Відновлюємо з’єднання…
+        </p>
+        <p class="components-reconnect-repeated-attempt-visible">
+            Повторна спроба через <span id="components-seconds-to-next-attempt"></span> с.
+        </p>
+        <p class="components-reconnect-failed-visible">
+            Не вдалося підключитися.<br />Спробуйте ще раз або оновіть сторінку.
+        </p>
+        <button id="components-reconnect-button" class="components-reconnect-failed-visible">
+            Спробувати ще раз
+        </button>
+        <p class="components-pause-visible">
+            Сеанс призупинено.
+        </p>
+        <p class="components-resume-failed-visible">
+            Не вдалося відновити сеанс.<br />Оновіть сторінку або спробуйте ще раз.
+        </p>
+        <button id="components-resume-button" class="components-pause-visible components-resume-failed-visible">
+            Продовжити
+        </button>
+    </div>
+</dialog>
