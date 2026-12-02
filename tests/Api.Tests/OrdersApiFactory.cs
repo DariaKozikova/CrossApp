@@ -3,7 +3,6 @@ namespace Api.Tests;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
-// Each fixture gets its own SQLite file, never the application's database.
 public sealed class OrdersApiFactory : WebApplicationFactory<Program>
 {
     public string DatabasePath { get; } = Path.Combine(Path.GetTempPath(), $"crossapp-tests-{Guid.NewGuid():N}.db");

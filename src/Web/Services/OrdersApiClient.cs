@@ -37,7 +37,7 @@ public sealed class OrdersApiClient(HttpClient http)
 
             ProblemResponse? problem = null;
             try { problem = await response.Content.ReadFromJsonAsync<ProblemResponse>(); }
-            catch (JsonException) { /* An upstream error may return HTML instead of ProblemDetails. */ }
+            catch (JsonException) { }
             if (response.StatusCode == HttpStatusCode.BadRequest)
                 return new(false, Message: "Дані не пройшли перевірку сервера.", Errors: problem?.Errors);
             if (response.StatusCode == HttpStatusCode.Conflict)

@@ -24,7 +24,6 @@ var raw = builder.Configuration.GetConnectionString("AppDb") ?? "Data Source=dat
 var csb = new SqliteConnectionStringBuilder(raw);
 if (csb.DataSource != ":memory:" && !string.IsNullOrEmpty(csb.DataSource))
 {
-    // відносний шлях - завжди від каталогу застосунку, не від cwd
     var full = Path.GetFullPath(csb.DataSource, builder.Environment.ContentRootPath);
     Directory.CreateDirectory(Path.GetDirectoryName(full)!);
     csb.DataSource = full;

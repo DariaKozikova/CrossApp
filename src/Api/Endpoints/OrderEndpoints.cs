@@ -12,7 +12,6 @@ public static class OrderEndpoints
     {
         var group = app.MapGroup("/api/orders").WithTags("Orders");
 
-        //  GET /api/orders з пагінацією та пошуком
         group.MapGet("/", async (IAsyncOrderStore store, int? page, int? pageSize, string? search, CancellationToken ct) =>
         {
             var all = await store.ListAsync(ct);
@@ -41,13 +40,11 @@ public static class OrderEndpoints
             return Results.Ok(all.Select(o => o.ToResponse()).ToList());
         });
 
-        //  GET /api/orders/{id}
         group.MapGet("/{id}", async Task<Results<Ok<OrderResponse>, NotFound>> (string id, IAsyncOrderStore store, CancellationToken ct) =>
             await store.GetByIdAsync(id, ct) is { } found
                 ? TypedResults.Ok(found.ToResponse())
                 : TypedResults.NotFound());
 
-        //  POST /api/orders 
         group.MapPost("/", async (SaveOrderRequest request, IAsyncOrderStore store, CancellationToken ct) =>
         {
             var id = "ORD-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(3)).ToLowerInvariant();
@@ -58,7 +55,6 @@ public static class OrderEndpoints
         })
         .AddEndpointFilter<ValidationFilter<SaveOrderRequest>>();
 
-        // PUT /api/orders/{id} 
         group.MapPut("/{id}", async (string id, SaveOrderRequest request, IAsyncOrderStore store, CancellationToken ct) =>
         {
             var replacement = await store.UpdateAsync(id,
@@ -67,19 +63,16 @@ public static class OrderEndpoints
         })
         .AddEndpointFilter<ValidationFilter<SaveOrderRequest>>();
 
-        // DELETE /api/orders/{id}
         group.MapDelete("/{id}", async Task<Results<NoContent, NotFound>> (string id, IAsyncOrderStore store, CancellationToken ct) =>
             await store.RemoveAsync(id, ct)
                 ? TypedResults.NoContent()
                 : TypedResults.NotFound());
 
-        //  Додатковий ендпоінт: GET /api/orders/{id}/total
         group.MapGet("/{id}/total", async Task<Results<Ok<OrderTotalResponse>, NotFound>> (string id, IAsyncOrderStore store, CancellationToken ct) =>
             await store.GetByIdAsync(id, ct) is { } found
                 ? TypedResults.Ok(new OrderTotalResponse(found.Id, found.Total, found.Lines.Count, "UAH"))
                 : TypedResults.NotFound());
 
-        // 7. Ендпоінт для підтвердження 
         group.MapPost("/{id}/confirm", async Task<Results<Ok<OrderResponse>, NotFound>> (string id, IAsyncOrderStore store, CancellationToken ct) =>
         {
             var order = await store.UpdateAsync(id, existing =>

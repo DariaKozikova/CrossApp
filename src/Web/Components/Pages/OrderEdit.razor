@@ -93,7 +93,6 @@ else
         error = null;
         messages.Clear();
         var valid = context.Validate();
-        // Validate dynamic line objects as well as the root model.
         foreach (var line in model.Lines)
         {
             var results = new List<ValidationResult>();

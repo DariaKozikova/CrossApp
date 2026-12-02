@@ -27,7 +27,6 @@ public sealed class OrderLineModel
     public int Quantity { get; set; } = 1;
 }
 
-// The request contains only editable fields; totals and timestamps belong to the API.
 public sealed record SaveOrderRequest(string CustomerId, List<OrderLineModel> Lines, string Status);
 public sealed record ApiResult<T>(bool Ok, T? Data = default, string? Message = null,
     Dictionary<string, string[]>? Errors = null, bool NotFound = false);

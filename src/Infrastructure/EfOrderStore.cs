@@ -41,8 +41,6 @@ public sealed class EfOrderStore(AppDbContext db) : IOrderStore, IAsyncOrderStor
         Lines = ToLines(o)
     };
 
-    // --- IOrderStore (Синхронний контракт) ---
-
     public IReadOnlyList<Order> List() =>
         db.Orders
             .AsNoTracking()
@@ -98,7 +96,6 @@ public sealed class EfOrderStore(AppDbContext db) : IOrderStore, IAsyncOrderStor
         return true;
     }
 
-    // --- IAsyncOrderStore (Асинхронний контракт) ---
 
     public async ValueTask<IReadOnlyList<Order>> ListAsync(CancellationToken ct = default)
     {
@@ -134,8 +131,6 @@ public sealed class EfOrderStore(AppDbContext db) : IOrderStore, IAsyncOrderStor
     public async ValueTask<Order?> UpdateAsync(string id, Func<Order, Order> update, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(update);
-        // SQLite starts a write transaction before the read, so concurrent
-        // updates cannot both act on the same old order status.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var row = await db.Orders.Include(o => o.Lines).SingleOrDefaultAsync(o => o.Id == id, ct);
         if (row is null) return null;
