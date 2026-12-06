@@ -1,5 +1,6 @@
 @page "/"
 @page "/orders"
+@implements IDisposable
 @inject OrdersApiClient Api
 
 <PageTitle>Замовлення · CrossApp</PageTitle>
@@ -7,53 +8,106 @@
     <div><p class="eyebrow">ОБЛІК ПРОДАЖІВ</p><h1>Замовлення</h1><p class="muted">Переглядайте замовлення, їхні суми та статуси.</p></div>
     <a class="button primary" href="/orders/new">+ Нове замовлення</a>
 </div>
+<form class="panel filter-panel" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
+    <div><label for="search">Пошук</label><input id="search" @bind="search" placeholder="Клієнт, статус або товар" /></div>
+    <div><label for="sort">Сортувати за</label><select id="sort" @bind="sortBy"><option value="createdAt">Датою</option><option value="total">Сумою</option><option value="customerId">Клієнтом</option><option value="id">Номером</option><option value="status">Статусом</option></select></div>
+    <div><label for="direction">Порядок</label><select id="direction" @bind="direction"><option value="desc">За спаданням</option><option value="asc">За зростанням</option></select></div>
+    <button class="button primary" type="submit">Застосувати</button>
+</form>
+@if (notice is not null) { <p class="message success" role="status">@notice</p> }
 <section class="panel" aria-busy="@loading">
-    <div class="panel-heading"><h2>Усі замовлення</h2><button class="button" disabled="@loading" @onclick="LoadAsync">Оновити</button></div>
-    @if (loading)
-    {
-        <p class="state" role="status">Завантаження замовлень…</p>
-    }
-    else if (error is not null)
-    {
-        <div class="message error" role="alert">@error</div>
-    }
+    <div class="panel-heading"><h2>Усі замовлення</h2><button class="button" disabled="@(loading || deleting)" @onclick="LoadAsync">Оновити</button></div>
+    @if (loading) { <p class="state" role="status">Завантаження замовлень…</p> }
+    else if (error is not null) { <div class="message error" role="alert">@error</div> }
     else if (items.Count == 0)
     {
-        <div class="state"><h3>Замовлень ще немає</h3><p>Створіть перше замовлення, додавши клієнта й товари.</p><a href="/orders/new">Створити замовлення →</a></div>
+        <div class="state"><h3>@(string.IsNullOrWhiteSpace(appliedSearch) ? "Замовлень ще немає" : "Нічого не знайдено")</h3><p>Створіть замовлення або змініть умови пошуку.</p><a href="/orders/new">Створити замовлення →</a></div>
     }
     else
     {
         <div class="table-scroll"><table>
-            <thead><tr><th>Номер</th><th>Клієнт</th><th>Дата створення</th><th>Статус</th><th class="amount">Сума, грн</th><th><span class="visually-hidden">Дії</span></th></tr></thead>
+            <thead><tr><th>Номер</th><th>Клієнт</th><th>Дата створення</th><th>Статус</th><th class="amount">Сума, грн</th><th>Дії</th></tr></thead>
             <tbody>
             @foreach (var order in items)
             {
                 <tr><td class="order-id">@order.Id</td><td>@order.CustomerId</td><td>@order.CreatedAt.ToString("dd.MM.yyyy HH:mm")</td>
                     <td><span class="status @order.Status.ToLowerInvariant()">@StatusLabel(order.Status)</span></td>
-                    <td class="amount">@order.Total.ToString("N2")</td><td><a href="@($"/orders/{Uri.EscapeDataString(order.Id)}")" aria-label="@($"Редагувати {order.Id}")">Редагувати →</a></td></tr>
+                    <td class="amount">@order.Total.ToString("N2")</td><td class="row-actions"><a href="@($"/orders/{Uri.EscapeDataString(order.Id)}")" aria-label="@($"Редагувати {order.Id}")">Редагувати</a><button class="text-button" disabled="@deleting" @onclick="() => AskDelete(order)">Видалити</button></td></tr>
             }
             </tbody>
         </table></div>
-        <p class="table-note">Усього замовлень: @items.Count</p>
+    }
+    @if (!loading && error is null)
+    {
+        <div class="pagination"><span>Знайдено: @total · Сторінка @(page) з @TotalPages</span><div><button class="button" disabled="@(page <= 1 || deleting)" @onclick="PreviousAsync">← Назад</button> <button class="button" disabled="@(page >= TotalPages || deleting)" @onclick="NextAsync">Далі →</button></div></div>
     }
 </section>
+@if (pendingDelete is not null)
+{
+    <div class="modal-backdrop">
+        <section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+            <h2 id="delete-title">Видалити замовлення?</h2>
+            <p>Замовлення <strong>@pendingDelete.Id</strong> та всі його позиції буде видалено. Цю дію неможливо скасувати.</p>
+            @if (deleteError is not null) { <p class="message error" role="alert">@deleteError</p> }
+            <div class="form-actions"><button class="button" disabled="@deleting" @onclick="CancelDelete">Скасувати</button><button class="button danger" disabled="@deleting" @onclick="ConfirmDeleteAsync">@(deleting ? "Видалення…" : "Так, видалити")</button></div>
+        </section>
+    </div>
+}
 
 @code {
-    private bool loading = true;
-    private string? error;
+    private bool loading = true, deleting, disposed;
+    private string? error, notice, deleteError;
     private List<OrderModel> items = [];
+    private OrderModel? pendingDelete;
+    private string search = "", appliedSearch = "", sortBy = "createdAt", appliedSort = "createdAt";
+    private string direction = "desc";
+    private bool appliedDescending = true;
+    private int page = 1, total;
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(total / 20d));
+    private CancellationTokenSource? request;
+    private readonly CancellationTokenSource lifetime = new();
     protected override Task OnInitializedAsync() => LoadAsync();
+    private Task ApplyFiltersAsync() { appliedSearch = search; appliedSort = sortBy; appliedDescending = direction == "desc"; page = 1; return LoadAsync(); }
+    private Task PreviousAsync() { page--; return LoadAsync(); }
+    private Task NextAsync() { page++; return LoadAsync(); }
     private async Task LoadAsync()
     {
-        loading = true;
-        error = null;
-        var result = await Api.ListAsync();
-        if (result.Ok) items = result.Data!;
-        else error = result.Message;
-        loading = false;
+        request?.Cancel();
+        request?.Dispose();
+        var current = request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        loading = true; error = null;
+        try
+        {
+            var result = await Api.SearchAsync(appliedSearch, appliedSort, appliedDescending, page, current.Token);
+            if (disposed || current.IsCancellationRequested) return;
+            if (!result.Ok) { error = result.Message; return; }
+            var data = result.Data!;
+            total = data.Total;
+            if (page > TotalPages) { page = TotalPages; await LoadAsync(); return; }
+            items = data.Items.Select(OrderModel.FromResponse).ToList();
+        }
+        catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+        finally { if (!disposed && ReferenceEquals(request, current)) loading = false; }
     }
-    private static string StatusLabel(string status) => status switch
+    private void AskDelete(OrderModel order) { pendingDelete = order; deleteError = null; }
+    private void CancelDelete() { pendingDelete = null; deleteError = null; }
+    private async Task ConfirmDeleteAsync()
     {
-        "Draft" => "Чернетка", "Confirmed" => "Підтверджено", "Cancelled" => "Скасовано", _ => status
-    };
+        if (deleting || pendingDelete is null) return;
+        deleting = true; deleteError = null;
+        try
+        {
+            var result = await Api.DeleteAsync(pendingDelete.Id, lifetime.Token);
+            if (disposed) return;
+            if (!result.Ok && !result.NotFound) { deleteError = result.Message; return; }
+            notice = result.NotFound ? "Це замовлення вже було видалено. Список оновлено." : "Замовлення видалено.";
+            pendingDelete = null;
+            await LoadAsync();
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        finally { if (!disposed) deleting = false; }
+    }
+    public void Dispose() { disposed = true; lifetime.Cancel(); request?.Cancel(); request?.Dispose(); lifetime.Dispose(); }
+    private static string StatusLabel(string status) => status switch
+    { "Draft" => "Чернетка", "Confirmed" => "Підтверджено", "Cancelled" => "Скасовано", _ => status };
 }

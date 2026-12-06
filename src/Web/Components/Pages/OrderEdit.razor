@@ -1,5 +1,6 @@
 @page "/orders/new"
 @page "/orders/{Id}"
+@implements IDisposable
 @using System.ComponentModel.DataAnnotations
 @inject OrdersApiClient Api
 @inject NavigationManager Navigation
@@ -63,26 +64,36 @@ else
     private ValidationMessageStore messages = default!;
     private bool loading = true, ready, saving;
     private string? error;
+    private bool disposed;
+    private CancellationTokenSource? request;
 
     protected override Task OnParametersSetAsync() => LoadAsync();
     private async Task LoadAsync()
     {
-        loading = true; ready = false; error = null;
-        if (IsNew) model = new() { Lines = [new()] };
-        else
+        request?.Cancel();
+        request?.Dispose();
+        var current = request = new CancellationTokenSource();
+        loading = true; ready = false; saving = false; error = null;
+        try
         {
-            var result = await Api.FindAsync(Id!);
-            if (!result.Ok) { error = result.Message; loading = false; return; }
-            model = result.Data!;
+            if (IsNew) model = new() { Lines = [new()] };
+            else
+            {
+                var result = await Api.FindAsync(Id!, current.Token);
+                if (disposed || current.IsCancellationRequested) return;
+                if (!result.Ok) { error = result.Message; loading = false; return; }
+                model = result.Data!;
+            }
+            context = new EditContext(model);
+            messages = new ValidationMessageStore(context);
+            context.OnFieldChanged += (_, args) =>
+            {
+                messages.Clear(args.FieldIdentifier);
+                context.NotifyValidationStateChanged();
+            };
+            loading = false; ready = true;
         }
-        context = new EditContext(model);
-        messages = new ValidationMessageStore(context);
-        context.OnFieldChanged += (_, args) =>
-        {
-            messages.Clear(args.FieldIdentifier);
-            context.NotifyValidationStateChanged();
-        };
-        loading = false; ready = true;
+        catch (OperationCanceledException) when (current.IsCancellationRequested) { }
     }
     private void AddLine() { model.Lines.Add(new()); messages.Clear(); context.NotifyValidationStateChanged(); }
     private void RemoveLine(OrderLineModel line) { model.Lines.Remove(line); messages.Clear(); context.NotifyValidationStateChanged(); }
@@ -104,15 +115,23 @@ else
         context.NotifyValidationStateChanged();
         if (!valid) return;
         saving = true;
-        var saved = await Api.SaveAsync(model, IsNew);
-        saving = false;
-        if (saved.Ok) { Navigation.NavigateTo("/orders"); return; }
-        error = saved.Message;
-        if (saved.Errors is not null)
-            foreach (var pair in saved.Errors)
-                messages.Add(ServerField(pair.Key), pair.Value);
-        context.NotifyValidationStateChanged();
+        var current = request!;
+        try
+        {
+            var saved = await Api.SaveAsync(model, IsNew, current.Token);
+            if (disposed || current.IsCancellationRequested) return;
+            if (saved.Ok) { Navigation.NavigateTo("/orders"); return; }
+            error = saved.Message;
+            if (saved.Errors is not null)
+                foreach (var pair in saved.Errors)
+                    messages.Add(ServerField(pair.Key), pair.Value);
+            context.NotifyValidationStateChanged();
+        }
+        catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+        finally { if (!disposed && ReferenceEquals(request, current)) saving = false; }
     }
+
+    public void Dispose() { disposed = true; request?.Cancel(); request?.Dispose(); }
 
     private FieldIdentifier ServerField(string name)
     {

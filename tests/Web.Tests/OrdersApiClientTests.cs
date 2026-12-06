@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Web.Contracts;
 using Web.Services;
+using CrossApp.Contracts;
 using Xunit;
 
 public sealed class OrdersApiClientTests
@@ -12,6 +13,57 @@ public sealed class OrdersApiClientTests
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => send(request);
+    }
+
+    private sealed class CancelHandler(TaskCompletionSource started) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException("Unreachable");
+        }
+    }
+
+    [Fact]
+    public async Task NavigationCancellation_AbortsRequestWithoutBecomingTimeoutMessage()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var http = new HttpClient(new CancelHandler(started)) { BaseAddress = new Uri("http://api.test/") };
+        var client = new OrdersApiClient(http);
+        using var cts = new CancellationTokenSource();
+        var pending = client.SearchAsync("test", "total", true, 1, cts.Token);
+        await started.Task;
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+    }
+
+    [Fact]
+    public async Task Search_SendsEncodedFiltersAndSortingToApi()
+    {
+        var client = Client(request =>
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
+            Assert.Equal("CUST & ?", query["search"]);
+            Assert.Equal("total", query["sortBy"]);
+            Assert.Equal("false", query["descending"]);
+            Assert.Equal("2", query["page"]);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = JsonContent.Create(new PagedResult<OrderResponse>([], 0, 2, 20)) });
+        });
+        Assert.True((await client.SearchAsync("CUST & ?", "total", false, 2)).Ok);
+    }
+
+    [Fact]
+    public async Task Delete_Handles204WithoutTryingToParseJson()
+    {
+        var client = Client(request =>
+        {
+            Assert.Equal(HttpMethod.Delete, request.Method);
+            Assert.Equal("/api/orders/ORD-TEST", request.RequestUri!.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        });
+        Assert.True((await client.DeleteAsync("ORD-TEST")).Ok);
     }
 
     private static OrdersApiClient Client(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) =>

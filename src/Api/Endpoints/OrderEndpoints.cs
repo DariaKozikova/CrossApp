@@ -2,6 +2,7 @@ namespace Api.Endpoints;
 
 using System.Security.Cryptography;
 using Api.Contracts;
+using CrossApp.Contracts;
 using Api.Validation;
 using Core.Abstractions;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -12,8 +13,13 @@ public static class OrderEndpoints
     {
         var group = app.MapGroup("/api/orders").WithTags("Orders");
 
-        group.MapGet("/", async (IAsyncOrderStore store, int? page, int? pageSize, string? search, CancellationToken ct) =>
+        group.MapGet("/", async (IAsyncOrderStore store, int? page, int? pageSize, string? search,
+            string? sortBy, bool? descending, CancellationToken ct) =>
         {
+            var sort = (sortBy ?? "createdAt").ToLowerInvariant();
+            if (sort is not ("createdat" or "total" or "customerid" or "status" or "id"))
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                { ["sortBy"] = ["Оберіть createdAt, total, customerId, status або id."] });
             var all = await store.ListAsync(ct);
 
             if (!string.IsNullOrWhiteSpace(search))
@@ -27,12 +33,24 @@ public static class OrderEndpoints
                 ).ToList();
             }
 
+            var desc = descending ?? true;
+            var ordered = sort switch
+            {
+                "total" => desc ? all.OrderByDescending(o => o.Total) : all.OrderBy(o => o.Total),
+                "customerid" => desc ? all.OrderByDescending(o => o.CustomerId, StringComparer.OrdinalIgnoreCase) : all.OrderBy(o => o.CustomerId, StringComparer.OrdinalIgnoreCase),
+                "status" => desc ? all.OrderByDescending(o => o.Status.ToString(), StringComparer.Ordinal) : all.OrderBy(o => o.Status.ToString(), StringComparer.Ordinal),
+                "id" => desc ? all.OrderByDescending(o => o.Id, StringComparer.Ordinal) : all.OrderBy(o => o.Id, StringComparer.Ordinal),
+                _ => desc ? all.OrderByDescending(o => o.CreatedAt) : all.OrderBy(o => o.CreatedAt)
+            };
+            all = ordered.ThenBy(o => o.Id, StringComparer.Ordinal).ToList();
+
             if (page.HasValue || pageSize.HasValue || !string.IsNullOrWhiteSpace(search))
             {
                 var currentPage = Math.Max(1, page ?? 1);
                 var size = Math.Clamp(pageSize ?? 20, 1, 100);
                 var total = all.Count;
-                var items = all.Skip((currentPage - 1) * size).Take(size).Select(o => o.ToResponse()).ToList();
+                var offset = (long)(currentPage - 1) * size;
+                var items = all.Skip((int)Math.Min(offset, all.Count)).Take(size).Select(o => o.ToResponse()).ToList();
 
                 return Results.Ok(new PagedResult<OrderResponse>(items, total, currentPage, size));
             }

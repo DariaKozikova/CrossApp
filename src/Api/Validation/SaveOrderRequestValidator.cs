@@ -1,6 +1,6 @@
 namespace Api.Validation;
 
-using Api.Contracts;
+using CrossApp.Contracts;
 using Core.Domain;
 using FluentValidation;
 

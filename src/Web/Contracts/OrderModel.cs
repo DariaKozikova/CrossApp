@@ -1,6 +1,7 @@
 namespace Web.Contracts;
 
 using System.ComponentModel.DataAnnotations;
+using CrossApp.Contracts;
 
 public sealed class OrderModel
 {
@@ -13,6 +14,17 @@ public sealed class OrderModel
     public DateTime CreatedAt { get; set; }
     [MinLength(1, ErrorMessage = "Додайте хоча б одну позицію.")]
     public List<OrderLineModel> Lines { get; set; } = [];
+
+    public static OrderModel FromResponse(OrderResponse response) => new()
+    {
+        Id = response.Id, CustomerId = response.CustomerId, Status = response.Status,
+        Total = response.Total, CreatedAt = response.CreatedAt,
+        Lines = response.Lines.Select(l => new OrderLineModel
+        { ProductId = l.ProductId, Name = l.Name, Price = l.Price, Quantity = l.Quantity }).ToList()
+    };
+
+    public SaveOrderRequest ToRequest() => new(CustomerId,
+        Lines.Select(l => new SaveOrderLineRequest(l.ProductId, l.Name, l.Price, l.Quantity)).ToList(), Status);
 }
 
 public sealed class OrderLineModel
@@ -27,7 +39,5 @@ public sealed class OrderLineModel
     public int Quantity { get; set; } = 1;
 }
 
-public sealed record SaveOrderRequest(string CustomerId, List<OrderLineModel> Lines, string Status);
 public sealed record ApiResult<T>(bool Ok, T? Data = default, string? Message = null,
     Dictionary<string, string[]>? Errors = null, bool NotFound = false);
-public sealed record ProblemResponse(string? Title, string? Detail, Dictionary<string, string[]>? Errors);

@@ -1,4 +1,4 @@
-namespace Api.Contracts;
+namespace CrossApp.Contracts;
 
 public sealed record SaveOrderLineRequest(
     string ProductId,

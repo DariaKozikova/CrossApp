@@ -2,7 +2,7 @@ namespace Api.Tests;
 
 using System.Net;
 using System.Net.Http.Json;
-using Api.Contracts;
+using CrossApp.Contracts;
 using global::Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
