@@ -73,14 +73,15 @@ else
         request?.Cancel();
         request?.Dispose();
         var current = request = new CancellationTokenSource();
+        var token = current.Token;
         loading = true; ready = false; saving = false; error = null;
         try
         {
             if (IsNew) model = new() { Lines = [new()] };
             else
             {
-                var result = await Api.FindAsync(Id!, current.Token);
-                if (disposed || current.IsCancellationRequested) return;
+                var result = await Api.FindAsync(Id!, token);
+                if (disposed || token.IsCancellationRequested) return;
                 if (!result.Ok) { error = result.Message; loading = false; return; }
                 model = result.Data!;
             }
@@ -93,7 +94,7 @@ else
             };
             loading = false; ready = true;
         }
-        catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
     private void AddLine() { model.Lines.Add(new()); messages.Clear(); context.NotifyValidationStateChanged(); }
     private void RemoveLine(OrderLineModel line) { model.Lines.Remove(line); messages.Clear(); context.NotifyValidationStateChanged(); }
@@ -116,10 +117,11 @@ else
         if (!valid) return;
         saving = true;
         var current = request!;
+        var token = current.Token;
         try
         {
-            var saved = await Api.SaveAsync(model, IsNew, current.Token);
-            if (disposed || current.IsCancellationRequested) return;
+            var saved = await Api.SaveAsync(model, IsNew, token);
+            if (disposed || token.IsCancellationRequested) return;
             if (saved.Ok) { Navigation.NavigateTo("/orders"); return; }
             error = saved.Message;
             if (saved.Errors is not null)
@@ -127,7 +129,7 @@ else
                     messages.Add(ServerField(pair.Key), pair.Value);
             context.NotifyValidationStateChanged();
         }
-        catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally { if (!disposed && ReferenceEquals(request, current)) saving = false; }
     }
 

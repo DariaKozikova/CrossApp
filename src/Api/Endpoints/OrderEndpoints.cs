@@ -26,6 +26,7 @@ public static class OrderEndpoints
             {
                 var term = search.Trim();
                 all = all.Where(o =>
+                    o.Id.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                     o.CustomerId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                     o.Status.ToString().Contains(term, StringComparison.OrdinalIgnoreCase) ||
                     o.Lines.Any(l => l.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||

@@ -195,6 +195,25 @@ public class OrdersApiIntegrationTests : IClassFixture<OrdersApiFactory>
     }
 
     [Fact]
+    public async Task Get_SearchByOrderId_FindsFullAndPartialIdIgnoringCase()
+    {
+        var request = new SaveOrderRequest("C-SEARCH", [new("P-SEARCH", "Товар", 10m, 1)]);
+        var post = await _client.PostAsJsonAsync("/api/orders", request);
+        Assert.Equal(HttpStatusCode.Created, post.StatusCode);
+        var created = await post.Content.ReadFromJsonAsync<OrderResponse>();
+        Assert.NotNull(created);
+
+        foreach (var term in new[] { created.Id, created.Id[4..].ToUpperInvariant() })
+        {
+            var response = await _client.GetAsync($"/api/orders?search={Uri.EscapeDataString(term)}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var paged = await response.Content.ReadFromJsonAsync<PagedResult<OrderResponse>>();
+            Assert.NotNull(paged);
+            Assert.Contains(paged.Items, o => o.Id == created.Id);
+        }
+    }
+
+    [Fact]
     public async Task Get_WithPaginationAndSearch_ReturnsPagedResult()
     {
         var response = await _client.GetAsync("/api/orders?page=1&pageSize=2&search=CUST-01");

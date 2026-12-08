@@ -9,14 +9,14 @@
     <a class="button primary" href="/orders/new">+ Нове замовлення</a>
 </div>
 <form class="panel filter-panel" @onsubmit="ApplyFiltersAsync" @onsubmit:preventDefault>
-    <div><label for="search">Пошук</label><input id="search" @bind="search" placeholder="Клієнт, статус або товар" /></div>
+    <div><label for="search">Пошук</label><input id="search" @bind="search" @bind:event="oninput" placeholder="Номер замовлення, клієнт, статус або товар" /></div>
     <div><label for="sort">Сортувати за</label><select id="sort" @bind="sortBy"><option value="createdAt">Датою</option><option value="total">Сумою</option><option value="customerId">Клієнтом</option><option value="id">Номером</option><option value="status">Статусом</option></select></div>
     <div><label for="direction">Порядок</label><select id="direction" @bind="direction"><option value="desc">За спаданням</option><option value="asc">За зростанням</option></select></div>
     <button class="button primary" type="submit">Застосувати</button>
 </form>
 @if (notice is not null) { <p class="message success" role="status">@notice</p> }
 <section class="panel" aria-busy="@loading">
-    <div class="panel-heading"><h2>Усі замовлення</h2><button class="button" disabled="@(loading || deleting)" @onclick="LoadAsync">Оновити</button></div>
+    <div class="panel-heading"><h2>Усі замовлення</h2><button class="button" disabled="@(loading || deleting)" @onclick="RefreshAsync">Оновити</button></div>
     @if (loading) { <p class="state" role="status">Завантаження замовлень…</p> }
     else if (error is not null) { <div class="message error" role="alert">@error</div> }
     else if (items.Count == 0)
@@ -67,44 +67,47 @@
     private CancellationTokenSource? request;
     private readonly CancellationTokenSource lifetime = new();
     protected override Task OnInitializedAsync() => LoadAsync();
-    private Task ApplyFiltersAsync() { appliedSearch = search; appliedSort = sortBy; appliedDescending = direction == "desc"; page = 1; return LoadAsync(); }
-    private Task PreviousAsync() { page--; return LoadAsync(); }
-    private Task NextAsync() { page++; return LoadAsync(); }
+    private Task RefreshAsync() { notice = null; return LoadAsync(); }
+    private Task ApplyFiltersAsync() { notice = null; appliedSearch = search; appliedSort = sortBy; appliedDescending = direction == "desc"; page = 1; return LoadAsync(); }
+    private Task PreviousAsync() { notice = null; page--; return LoadAsync(); }
+    private Task NextAsync() { notice = null; page++; return LoadAsync(); }
     private async Task LoadAsync()
     {
         request?.Cancel();
         request?.Dispose();
         var current = request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        var token = current.Token;
         loading = true; error = null;
         try
         {
-            var result = await Api.SearchAsync(appliedSearch, appliedSort, appliedDescending, page, current.Token);
-            if (disposed || current.IsCancellationRequested) return;
+            var result = await Api.SearchAsync(appliedSearch, appliedSort, appliedDescending, page, token);
+            if (disposed || token.IsCancellationRequested) return;
             if (!result.Ok) { error = result.Message; return; }
             var data = result.Data!;
             total = data.Total;
             if (page > TotalPages) { page = TotalPages; await LoadAsync(); return; }
             items = data.Items.Select(OrderModel.FromResponse).ToList();
         }
-        catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally { if (!disposed && ReferenceEquals(request, current)) loading = false; }
     }
-    private void AskDelete(OrderModel order) { pendingDelete = order; deleteError = null; }
+    private void AskDelete(OrderModel order) { notice = null; pendingDelete = order; deleteError = null; }
     private void CancelDelete() { pendingDelete = null; deleteError = null; }
     private async Task ConfirmDeleteAsync()
     {
         if (deleting || pendingDelete is null) return;
         deleting = true; deleteError = null;
+        var token = lifetime.Token;
         try
         {
-            var result = await Api.DeleteAsync(pendingDelete.Id, lifetime.Token);
+            var result = await Api.DeleteAsync(pendingDelete.Id, token);
             if (disposed) return;
             if (!result.Ok && !result.NotFound) { deleteError = result.Message; return; }
             notice = result.NotFound ? "Це замовлення вже було видалено. Список оновлено." : "Замовлення видалено.";
             pendingDelete = null;
             await LoadAsync();
         }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally { if (!disposed) deleting = false; }
     }
     public void Dispose() { disposed = true; lifetime.Cancel(); request?.Cancel(); request?.Dispose(); lifetime.Dispose(); }
